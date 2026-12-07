@@ -155,15 +155,26 @@ static int I2C_read_buf(I2C_TypeDef *I2Cx, uint8_t devAddr, uint8_t *buf, uint32
 	err = I2C_wait(I2Cx, I2C_SR1_ADDR);
 	if(err)	return I2C_abort(I2Cx, err);
 
-	if(len == 1){
-		I2Cx->CR1 &= ~I2C_CR1_ACK;					// NACK the only byte
-		(void)I2Cx->SR2;							// SR1 then SR2 clears ADDR
-		I2Cx->CR1 |= I2C_CR1_STOP;					// STOP before the byte lands
-		err = I2C_wait(I2Cx, I2C_SR1_RXNE);
-		if(err)	return I2C_abort(I2Cx, err);
-		buf[0] = (uint8_t)I2Cx->DR;
-		return 0;
-	}
+	    if (len == 1)
+    {
+        uint32_t primask = __get_PRIMASK();
+        __disable_irq();
+
+        I2Cx->CR1 &= ~I2C_CR1_ACK;
+        (void)I2Cx->SR2;
+        I2Cx->CR1 |= I2C_CR1_STOP;
+
+        __set_PRIMASK(primask);
+
+        err = I2C_wait(I2Cx, I2C_SR1_RXNE);
+
+        if (err)
+            return I2C_abort(I2Cx, err);
+
+        buf[0] = (uint8_t)I2Cx->DR;
+
+        return 0;
+    }
 
 	if(len == 2){
 		I2Cx->CR1 |= I2C_CR1_POS | I2C_CR1_ACK;		// POS : ACK applies to byte 2
@@ -185,16 +196,31 @@ static int I2C_read_buf(I2C_TypeDef *I2Cx, uint8_t devAddr, uint8_t *buf, uint32
 		if(err)	return I2C_abort(I2Cx, err);
 		buf[i++] = (uint8_t)I2Cx->DR;
 	}
-	err = I2C_wait(I2Cx, I2C_SR1_BTF);				// N-2 in DR, N-1 shifted in
-	if(err)	return I2C_abort(I2Cx, err);
-	I2Cx->CR1 &= ~I2C_CR1_ACK;						// NACK byte N
-	buf[i++] = (uint8_t)I2Cx->DR;					// N-2 : frees the register
-	I2Cx->CR1 |= I2C_CR1_STOP;
-	buf[i++] = (uint8_t)I2Cx->DR;					// N-1
-	err = I2C_wait(I2Cx, I2C_SR1_RXNE);
-	if(err)	return I2C_abort(I2Cx, err);
-	buf[i]   = (uint8_t)I2Cx->DR;					// N
-	return 0;
+	    // Wait until three bytes remain
+    err = I2C_wait(I2Cx, I2C_SR1_BTF);
+
+    if (err)
+        return I2C_abort(I2Cx, err);
+
+    // Disable ACK for the final byte
+    I2Cx->CR1 &= ~I2C_CR1_ACK;
+
+    // Read the third-to-last byte
+    buf[i++] = (uint8_t)I2Cx->DR;
+
+    // Wait until the final two bytes are received
+    err = I2C_wait(I2Cx, I2C_SR1_BTF);
+
+    if (err)
+        return I2C_abort(I2Cx, err);
+
+    // Generate STOP and read the last two bytes
+    I2Cx->CR1 |= I2C_CR1_STOP;
+
+    buf[i++] = (uint8_t)I2Cx->DR;
+    buf[i] = (uint8_t)I2Cx->DR;
+
+    return 0;
 }
 
 
@@ -214,6 +240,80 @@ int I2C1_read(uint8_t devAddr, uint8_t *buf, uint32_t len){
 	return I2C_read_buf(I2C1, devAddr, buf, len);
 }
 
+// Write multiple bytes to I2C1
+static int I2C1_writeBuffer(uint8_t devAddr, const uint8_t *buf, uint32_t len, uint8_t sendStop)
+{
+    uint32_t timeout = I2C_TIMEOUT;
+
+    // Wait until the bus is idle
+    while (I2C1->SR2 & I2C_SR2_BUSY)
+    {
+        if (--timeout == 0)
+            return -1;
+    }
+
+    // Clear previous error flags
+    I2C1->SR1 = 0;
+
+    // Generate START condition
+    I2C1->CR1 |= I2C_CR1_START;
+
+    if (I2C_wait(I2C1, I2C_SR1_SB))
+        return I2C_abort(I2C1, -1);
+
+    // Send device address with write bit
+    I2C1->DR = devAddr << 1;
+
+    if (I2C_wait(I2C1, I2C_SR1_ADDR))
+        return I2C_abort(I2C1, -1);
+
+    // Clear ADDR flag
+    (void)I2C1->SR2;
+
+    // Transmit all bytes
+    for (uint32_t i = 0; i < len; i++)
+    {
+        if (I2C_wait(I2C1, I2C_SR1_TXE))
+            return I2C_abort(I2C1, -1);
+
+        I2C1->DR = buf[i];
+    }
+
+    // Wait until transmission is complete
+    if (I2C_wait(I2C1, I2C_SR1_BTF))
+        return I2C_abort(I2C1, -1);
+
+    // Generate STOP if requested
+    if (sendStop)
+        I2C1->CR1 |= I2C_CR1_STOP;
+
+    return 0;
+}
+
+
+// Write data to a device register
+int I2C1_writeReg(uint8_t devAddr, uint8_t reg, uint8_t data)
+{
+    uint8_t txData[2] = {reg, data};
+
+    // Send register address and data
+    return I2C1_writeBuffer(devAddr, txData, 2, 1);
+}
+
+
+// Read consecutive device registers
+int I2C1_readReg(uint8_t devAddr, uint8_t reg, uint8_t *buf, uint32_t len)
+{
+    if (buf == NULL || len == 0)
+        return -1;
+
+    // Send register address without STOP
+    if (I2C1_writeBuffer(devAddr, &reg, 1, 0))
+        return -1;
+
+    // Generate repeated START and read data
+    return I2C_read_buf(I2C1, devAddr, buf, len);
+}
 
 // ========================================================
 // I2C2 (PB_10 = SCL AF4, PB_3 = SDA AF9)
@@ -248,7 +348,6 @@ int I2C3_write(uint8_t devAddr, uint8_t data){
 int I2C3_read(uint8_t devAddr, uint8_t *buf, uint32_t len){
 	return I2C_read_buf(I2C3, devAddr, buf, len);
 }
-
 
 // ========================================================
 // LCD Function

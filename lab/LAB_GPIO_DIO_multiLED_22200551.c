@@ -104,3 +104,23 @@ int main(void) {
         prevButtonState = buttonState;
     }
 }
+
+Factory security System Detector
+1. Reset: FLASH_CR_LOCK 
+ - LED_0 ON, all other LEDs OFF, Siren Stopped(Motor stop)
+2. Window - IR analog sensor
+ - Detects entering through the window / use JADC
+3. Door - Ultrasonic sensor
+ - an intruder at the door when distance falls below the threshold(<3cm)
+ - Distance in[cm] on FND_1(tens) and FND_0(ones). FND shows all the time.
+4. COUNTDOWN the 3second grace period
+ - any one of the two detections: LOCK to COUNTDOWN
+ - LED_(7, 6, 5) = (1, 1, 1) ->()
+5. ALARM
+ - if SW1 is NOT pressed within 3sec COUNTDOWN -> ALARM
+6. UNLOCK 
+ - if SW1 is pressed from any mode
+7. Return to LOCK
+ - Pressing SW2 from any mode
+8. Serial Monitor Display, Every 1 second
+ - Example: MODE=1 IR=100 DIST=13

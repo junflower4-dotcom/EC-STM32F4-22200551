@@ -14,6 +14,7 @@ Description      : I2C Library. i2c-LCD display control included
 #include "stm32f411xe.h"
 #include "ecGPIO2.h"
 #include "ecRCC2.h"
+#include <stddef.h>     // NULL definition
 
 // Pin / AF per bus on the F411R(C-E)T package. Note PB11 does not exist here,
 // so I2C2 cannot use the PB10/PB11 pair, and I2C2_SDA is AF9, not AF4.
@@ -50,6 +51,11 @@ void I2C3_init(void);
 int I2C1_write(uint8_t devAddr, uint8_t data);
 int I2C2_write(uint8_t devAddr, uint8_t data);
 int I2C3_write(uint8_t devAddr, uint8_t data);
+
+// Register-based I2C communication
+int I2C1_writeReg(uint8_t devAddr, uint8_t reg, uint8_t data);
+
+int I2C1_readReg(uint8_t devAddr, uint8_t reg, uint8_t *buf, uint32_t len);
 
 // Reads len bytes from the device's current register pointer, like Arduino's
 // Wire.requestFrom(). A register is read as I2Cx_write(addr, reg) first, then

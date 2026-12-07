@@ -105,6 +105,7 @@ uint8_t lastVentOn  = 0;
 
 // Entrance Lighting Variables
 uint8_t entranceLightOn     = 0;
+uint8_t entranceHandled     = 0;
 uint32_t entranceStartTick  = 0;
 
 // ALARM Mode Variables
@@ -324,6 +325,7 @@ void Change_State(SystemState next_state)
     case MODE_HOME:
         pirEvent = 0;  // Clear previous PIR Event
         entranceLightOn = 0;
+        entranceHandled = 0;
         break;
     
     case MODE_AWAY_EXIT:
@@ -353,8 +355,13 @@ void HOME_Task(void)
     // Check PIR Motion Event
     if(pirEvent) {
         pirEvent = 0;
-        entranceLightOn = 1;
-        entranceStartTick = controlTicks;
+        
+        // Trigger Entrance Lighting 
+        if(!entranceHandled){
+            entranceLightOn = 1;
+            entranceHandled = 1;
+            entranceStartTick = controlTicks;
+        }
     }
 
     // Check Entrance Lighting Duration
@@ -446,7 +453,7 @@ void JADC_Update(void)
     __set_PRIMASK(primask);
 
     // Compare Light Sensor and Potentiometer
-    if(lightValue < thresholdValue) {
+    if(lightValue > thresholdValue) {
         roomDark = 1; // Dark Room
     }
     else {  
