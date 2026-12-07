@@ -17,7 +17,7 @@ Description      : STM32F411 Library for EC
 
 #include <stdio.h>
 #include <stdint.h>
-#include <string.h>
+#include <string.h> 
 // STM built-In Library
 #include "stm32f4xx.h"
 #include "stm32f411xe.h"
@@ -40,7 +40,7 @@ Description      : STM32F411 Library for EC
 
 // #define LED_PIN_NUCLEO 
 
-void MCU_init(void){
+static inline void MCU_init(void){
     // CLOCK PLL 84MHz
     RCC_PLL_init();
     
